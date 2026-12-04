@@ -41,6 +41,14 @@ python run.py
 
 It opens at http://localhost:8000. Allow microphone access when the browser asks.
 
+### Running in PyCharm
+
+1. Open the project folder, the one that contains `run.py`.
+2. Open the **Terminal** tab at the bottom and install the packages: `pip install -r requirements.txt`. Use the same Python interpreter PyCharm runs the project with.
+3. Right-click `run.py` and choose **Run 'run'**. Don't run `backend/main.py` directly.
+
+If something is missing, `run.py` prints what is wrong and the exact command to fix it in the Run window. The browser opens only once the server is ready.
+
 ### Turn on the AI brain (optional)
 
 Get an API key at [console.anthropic.com](https://console.anthropic.com), then either export it or put it in a `.env` file. `cp .env.example .env` creates one from the template.
