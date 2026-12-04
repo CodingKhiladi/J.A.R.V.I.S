@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>J.A.R.V.I.S</title>
+  <meta name="description" content="A voice assistant that runs on your computer and answers out loud.">
+  <meta name="theme-color" content="#0b0b0c">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><circle cx='16' cy='16' r='11' fill='none' stroke='%23ffac5c' stroke-width='1.5'/><ellipse cx='16' cy='16' rx='14' ry='3' fill='none' stroke='%23ffac5c' stroke-width='1.5'/></svg>">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500&family=Geist+Mono:wght@400;500&display=swap">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <div class="wordmark">J.A.R.V.I.S</div>
+      <div class="readouts">
+        <span class="readout" id="ro-server"><i class="dot"></i><span>Connecting</span></span>
+        <span class="readout" id="ro-ai"><i class="dot"></i><span>AI</span></span>
+        <span class="readout mono" id="clock">--:--</span>
+        <button class="icon-btn log-toggle" id="log-toggle" aria-label="Show log" aria-expanded="false">
+          <svg viewBox="0 0 24 24"><path d="M3 12h18M3 6h18M3 18h12"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <main class="stage" id="stage">
+      <div class="core-wrap">
+        <canvas class="core" id="core" aria-hidden="true"></canvas>
+        <button class="core-hit" id="core-hit" aria-label="Talk to Jarvis"></button>
+      </div>
+
+      <div class="timers" id="timers" aria-live="polite"></div>
+
+      <div class="dock">
+        <div class="caption" aria-live="polite">
+          <p class="caption-you" id="caption-you"></p>
+          <p class="caption-jarvis" id="caption-jarvis"></p>
+        </div>
+
+        <div class="status-line" id="status-line">
+          <span id="state-text">Standing by</span>
+          <span class="meter" aria-hidden="true"><span id="meter-fill"></span></span>
+          <span class="mono muted" id="state-meta"></span>
+        </div>
+
+        <form class="composer" id="composer" autocomplete="off">
+          <button type="button" class="mic" id="mic" aria-label="Talk (Space)">
+            <svg viewBox="0 0 24 24"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><path d="M12 19v3"/></svg>
+          </button>
+          <input id="input" type="text" placeholder="Ask anything" maxlength="2000" aria-label="Command">
+          <button type="submit" class="send" aria-label="Send">
+            <svg viewBox="0 0 24 24"><path d="m5 12 7-7 7 7"/><path d="M12 19V5"/></svg>
+          </button>
+        </form>
+
+        <div class="options">
+          <label class="toggle"><input type="checkbox" id="wake-toggle"><span class="switch"></span>Wake word</label>
+          <label class="toggle"><input type="checkbox" id="voice-toggle" checked><span class="switch"></span>Voice replies</label>
+          <span class="hint"><kbd>Space</kbd> to talk <kbd>Esc</kbd> to stop</span>
+        </div>
+      </div>
+    </main>
+
+    <aside class="log-panel" id="log-panel" aria-label="Conversation log">
+      <div class="log-head">
+        <span>Log</span>
+        <button class="text-btn" id="clear-log">Clear</button>
+      </div>
+      <div class="log" id="log">
+        <div class="examples" id="examples">
+          <p class="muted">Try saying</p>
+          <button>What's the weather in Delhi</button>
+          <button>Set a timer for 5 minutes</button>
+          <button>What is 18% of 2450</button>
+          <button>Tell me about black holes</button>
+          <button>Remember to call mom</button>
+          <button>Open GitHub</button>
+        </div>
+      </div>
+    </aside>
+  </div>
+
+  <p class="notice" id="notice" role="status"></p>
+
+  <script src="/app.js" type="module"></script>
+</body>
+</html>
