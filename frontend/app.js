@@ -1,5 +1,7 @@
-// J.A.R.V.I.S frontend: voice in (Web Speech API), voice out (speechSynthesis),
-// the circuit sphere, and a conversation log. All thinking happens in the Python backend.
+// J.A.R.V.I.S frontend: the circuit sphere, a conversation log, and voice.
+// With the offline voice packages installed, the Python backend listens for
+// "Hey Jarvis", transcribes and speaks on its own, and streams what happens to
+// this page over /ws. Without them, the browser's Web Speech API is used.
 
 import { CoreSphere } from "/sphere.js";
 
@@ -13,7 +15,7 @@ const els = {
   log: $("log"), examples: $("examples"), clearLog: $("clear-log"),
   logPanel: $("log-panel"), logToggle: $("log-toggle"),
   timers: $("timers"), notice: $("notice"),
-  roServer: $("ro-server"), roAI: $("ro-ai"), clock: $("clock"),
+  roServer: $("ro-server"), roAI: $("ro-ai"), roVoice: $("ro-voice"), clock: $("clock"),
 };
 
 const ICON = {
@@ -33,15 +35,22 @@ window.jarvisCore = sphere; // handy from the devtools console
 const STATE_TEXT = {
   idle: "Standing by",
   wake: "Waiting for “Jarvis”",
+  offline: "Say “Hey Jarvis”",
+  loading: "Loading voice models",
   listening: "Listening",
   thinking: "Thinking",
   speaking: "Speaking",
 };
 let state = "idle";
+let offlineVoice = false; // true when the backend runs the wake word and Whisper
+let serverState = "off";
+let pulseRAF = 0;
+const SPHERE_STATE = { offline: "wake", loading: "thinking" };
 function setState(next) {
   state = next;
-  sphere.setState(next);
-  els.statusLine.dataset.state = next;
+  sphere.setState(SPHERE_STATE[next] || next);
+  els.statusLine.dataset.state = SPHERE_STATE[next] || next;
+  if (next !== "speaking") cancelAnimationFrame(pulseRAF);
   els.stateText.textContent = STATE_TEXT[next];
   els.mic.setAttribute("aria-pressed", String(next === "listening"));
   if (next !== "listening" && next !== "speaking") setLevel(0);
@@ -74,11 +83,14 @@ async function checkStatus() {
     const t0 = performance.now();
     const data = await (await fetch("/api/status")).json();
     setReadout(els.roServer, "ok", `Online ${Math.round(performance.now() - t0)} ms`, "Backend connected");
-    if (data.ai) setReadout(els.roAI, "ok", "AI online", `Model ${data.model}`);
-    else setReadout(els.roAI, "warn", "AI offline", "Add an Anthropic API key to answer open questions");
+    if (data.brain === "local") setReadout(els.roAI, "ok", "AI local", `Offline model ${data.model} (Ollama)`);
+    else if (data.ai) setReadout(els.roAI, "ok", "AI cloud", `Claude model ${data.model}`);
+    else setReadout(els.roAI, "warn", "AI off", "Start Ollama for an offline brain, or add an Anthropic API key");
+    setOfflineVoice(data.voice || {});
   } catch {
     setReadout(els.roServer, "bad", "Offline", "Backend not reachable");
-    setReadout(els.roAI, "bad", "AI offline", "Backend not reachable");
+    setReadout(els.roAI, "bad", "AI off", "Backend not reachable");
+    setReadout(els.roVoice, "bad", "Voice", "Backend not reachable");
   }
 }
 checkStatus();
@@ -196,7 +208,7 @@ function fmt(secs) {
   const h = Math.floor(secs / 3600), m = Math.floor((secs % 3600) / 60), s = secs % 60;
   return (h ? `${h}:${String(m).padStart(2, "0")}` : `${m}`) + `:${String(s).padStart(2, "0")}`;
 }
-function startTimer(seconds, label) {
+function startTimer(seconds, label, { silent = false } = {}) {
   const end = Date.now() + seconds * 1000;
   const el = document.createElement("div");
   el.className = "timer";
@@ -224,7 +236,7 @@ function startTimer(seconds, label) {
     const msg = `Boss, your ${label} timer is done.`;
     addEntry("Jarvis", msg, { meta: "timer" });
     showCaption("", msg);
-    speak(msg);
+    if (!silent) speak(msg); // offline voice: the server says it
     if (window.Notification?.permission === "granted") new Notification("J.A.R.V.I.S", { body: msg });
     setTimeout(() => el.remove(), 60_000);
   }
@@ -376,7 +388,7 @@ let rec = null;
 let mode = "off"; // off | command | wake
 
 if (!Recognition) {
-  els.wake.disabled = true;
+  els.wake.disabled = true; // re-enabled for the offline wake word in setOfflineVoice
   els.mic.disabled = true;
   els.mic.title = "Voice input needs Chrome, Edge or Safari";
 }
@@ -440,6 +452,7 @@ function stopRecognition() {
 function pauseListening() { stopRecognition(); }
 function resumeListening() {
   if (busy) return;
+  if (offlineVoice) { setState(serverState === "loading" ? "loading" : "offline"); return; }
   if (els.wake.checked && Recognition) startRecognition("wake");
   else { mode = "off"; setState("idle"); }
 }
@@ -451,6 +464,7 @@ async function acknowledge() {
 }
 
 function toggleTalk() {
+  if (offlineVoice) { listenOffline(); return; }
   if (state === "speaking") { stopSpeaking(); resumeListening(); return; }
   if (state === "thinking") return;
   if (mode === "command") { stopRecognition(); resumeListening(); return; }
@@ -480,3 +494,74 @@ els.voice.addEventListener("change", () => {
 // ---------- Start ----------
 setState("idle");
 if (els.wake.checked) resumeListening();
+
+// ---------- Offline voice (runs in the Python backend) ----------
+function setOfflineVoice(v) {
+  const was = offlineVoice;
+  offlineVoice = Boolean(v.enabled);
+  if (v.enabled) {
+    setReadout(els.roVoice, "ok", "Voice offline", `Wake word “Hey Jarvis”, speech recognition with Whisper ${v.whisper}, all on this computer`);
+  } else if (v.state === "error") {
+    setReadout(els.roVoice, "bad", "Voice error", v.error || "Offline voice failed to start");
+  } else {
+    setReadout(els.roVoice, "warn", "Voice browser", `Offline voice is off: ${v.error || "not installed"}. Using the browser's speech recognition`);
+  }
+  els.wake.closest("label").hidden = offlineVoice; // the server always listens for the wake word
+  if (offlineVoice) {
+    els.mic.disabled = false;
+    els.mic.title = "Talk (Space). Or just say “Hey Jarvis”";
+    if (!was) { stopRecognition(); if (!busy && state !== "speaking") resumeListening(); }
+  }
+}
+
+// The server's voice has no audio samples here, so fake a talking rhythm
+function pulseSpeech() {
+  cancelAnimationFrame(pulseRAF);
+  const t0 = performance.now();
+  const loop = (t) => {
+    const k = (t - t0) / 1000;
+    setLevel(0.35 + 0.25 * Math.abs(Math.sin(k * 7.3)) * (0.6 + 0.4 * Math.sin(k * 2.1)));
+    pulseRAF = requestAnimationFrame(loop);
+  };
+  pulseRAF = requestAnimationFrame(loop);
+}
+
+async function listenOffline() {
+  stopSpeaking();
+  const res = await fetch("/api/voice/listen", { method: "POST" }).then((r) => r.json()).catch(() => null);
+  if (!res?.ok) notify(res?.error || "Offline voice isn't ready yet");
+}
+
+function onServerEvent(ev) {
+  if (ev.type === "state") {
+    serverState = ev.state;
+    if (busy) return; // a typed command is in flight; the browser owns the sphere
+    if (ev.state === "idle") setState(offlineVoice ? "offline" : "idle");
+    else if (ev.state === "loading") setState("loading");
+    else if (ev.state === "error") { notify(ev.error || "Offline voice stopped"); checkStatus(); }
+    else if (STATE_TEXT[ev.state]) {
+      if (ev.state === "listening") { sphere.surge?.(); showCaption("", ""); }
+      setState(ev.state);
+      if (ev.state === "speaking") { sphere.surge?.(); pulseSpeech(); }
+    }
+  } else if (ev.type === "level") {
+    if (state === "listening") setLevel(ev.level);
+  } else if (ev.type === "heard") {
+    addEntry("You", ev.text, { meta: "voice" });
+    showCaption(ev.text, "");
+  } else if (ev.type === "reply") {
+    els.stateMeta.textContent = `${ev.skill} ${ev.ms} ms`;
+    const entry = addEntry("Jarvis", ev.reply, { meta: `${ev.skill} ${ev.ms} ms`, error: ev.skill === "error" });
+    renderCard(entry, ev.card);
+    if (ev.action?.type === "timer") startTimer(ev.action.seconds, ev.action.label, { silent: true });
+    showCaption(ev.heard, ev.reply);
+  }
+}
+
+function connectEvents() {
+  const ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`);
+  ws.onmessage = (m) => { try { onServerEvent(JSON.parse(m.data)); } catch { /* ignore bad frames */ } };
+  ws.onopen = () => checkStatus();
+  ws.onclose = () => setTimeout(connectEvents, 2000);
+}
+connectEvents();

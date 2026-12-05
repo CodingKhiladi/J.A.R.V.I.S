@@ -206,6 +206,18 @@ export class CoreSphere {
     this.canFilter = "filter" in this.gctx;
     this.buf = new Float32Array(4096 * 3);
 
+    // The cursor: the sphere leans toward it, glows when it's over the core and
+    // takes a hit when clicked. mx/my run from -1 to 1 across the canvas.
+    this.mouse = { x: 0, y: 0, tx: 0, ty: 0, hover: 0, hoverT: 0 };
+    if (!this.reduced) {
+      window.addEventListener("pointermove", (e) => this.pointer(e));
+      document.addEventListener("pointerleave", () => { this.mouse.tx = this.mouse.ty = 0; this.mouse.hoverT = 0; });
+    }
+    canvas.parentElement?.addEventListener("pointerdown", (e) => {
+      this.pointer(e);
+      if (this.mouse.hoverT) this.surge(0.9);
+    });
+
     new ResizeObserver(() => this.resize()).observe(canvas);
     this.resize();
     this.frame = this.frame.bind(this);
@@ -217,6 +229,17 @@ export class CoreSphere {
     v = Math.max(0, Math.min(1, v));
     if (v - this.levelTarget > 0.35) this.surge(0.5 * v);
     this.levelTarget = v;
+  }
+
+  pointer(e) {
+    const r = this.canvas.getBoundingClientRect();
+    const dx = (e.clientX - (r.left + r.width / 2)) / (r.width / 2);
+    const dy = (e.clientY - (r.top + r.height / 2)) / (r.height / 2);
+    const m = this.mouse;
+    m.tx = Math.max(-1, Math.min(1, dx));
+    m.ty = Math.max(-1, Math.min(1, dy));
+    const radius = 0.62 * Math.min(r.width, r.height) / Math.max(r.width, r.height);
+    m.hoverT = Math.hypot(dx * (r.width / Math.max(r.width, r.height)), dy * (r.height / Math.max(r.width, r.height))) < radius ? 1 : 0;
   }
 
   // Knock the core off balance; it settles on its own.
@@ -245,6 +268,10 @@ export class CoreSphere {
     const k = 1 - Math.exp(-dt * 3.2);
     for (const key in target) this.p[key] += (target[key] - this.p[key]) * k;
     this.level += (this.levelTarget - this.level) * (1 - Math.exp(-dt * 14));
+    const m = this.mouse, km = 1 - Math.exp(-dt * 4);
+    m.x += (m.tx - m.x) * km;
+    m.y += (m.ty - m.y) * km;
+    m.hover += (m.hoverT - m.hover) * (1 - Math.exp(-dt * 6));
 
     const motion = this.reduced ? 0.25 : 1;
     this.angles.spin += this.p.spin * dt * motion;
@@ -282,10 +309,11 @@ export class CoreSphere {
     const { w, h, lctx, ctx, gctx, glow } = this;
     const [cr, cg, cb] = this.color;
     const size = Math.min(w, h) * 0.31 * (1 + this.p.expand + this.level * 0.045);
-    const cx = w / 2, cy = h / 2;
+    const mo = this.mouse;
+    const cx = w / 2 + mo.x * w * 0.012, cy = h / 2 + mo.y * h * 0.012;
     const f = 4.2; // perspective distance in sphere radii
     const intro = this.reduced ? 1 : Math.min(1, t / 2.2);
-    const energy = this.p.energy + this.level * 0.35;
+    const energy = this.p.energy + this.level * 0.35 + mo.hover * 0.22;
 
     lctx.setTransform(1, 0, 0, 1, 0, 0);
     lctx.clearRect(0, 0, w, h);
@@ -314,6 +342,9 @@ export class CoreSphere {
       shell: this.rotor(this.angles.spin, tilt, 0),
       outer: this.rotor(-this.angles.outer, tilt, 0.08),
     };
+    // Lean the whole sphere toward the cursor
+    const lean = this.rotor(mo.x * 0.42, -mo.y * 0.36, 0);
+    for (const key in rot) rot[key] = mul(lean, rot[key]);
     const scale = {
       core: 1 + this.p.pulseAmt * beat + this.level * 0.12 + sx * 0.35,
       orbitA: 1 - sx * 0.12,
@@ -583,3 +614,4 @@ function mul(a, b) {
       o[i * 3 + j] = a[i * 3] * b[j] + a[i * 3 + 1] * b[3 + j] + a[i * 3 + 2] * b[6 + j];
   return o;
 }
+
