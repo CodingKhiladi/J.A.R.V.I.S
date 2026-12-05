@@ -186,7 +186,8 @@ export class CoreSphere {
     this.gctx = this.glow.getContext("2d");
     this.lines = document.createElement("canvas");
     this.lctx = this.lines.getContext("2d");
-    this.color = color;
+    this.color = [...color];
+    this.colorTarget = [...color];
     this.traces = buildGeometry();
     this.embers = buildEmbers();
     this.reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -225,6 +226,8 @@ export class CoreSphere {
   }
 
   setState(state) { if (STATES[state]) this.state = state; }
+  // Fade the whole sphere to a new colour (Jarvis's mood)
+  setColor(rgb) { this.colorTarget = [...rgb]; }
   setLevel(v) {
     v = Math.max(0, Math.min(1, v));
     if (v - this.levelTarget > 0.35) this.surge(0.5 * v);
@@ -268,6 +271,8 @@ export class CoreSphere {
     const k = 1 - Math.exp(-dt * 3.2);
     for (const key in target) this.p[key] += (target[key] - this.p[key]) * k;
     this.level += (this.levelTarget - this.level) * (1 - Math.exp(-dt * 14));
+    const kc = 1 - Math.exp(-dt * 1.5);
+    for (let i = 0; i < 3; i++) this.color[i] += (this.colorTarget[i] - this.color[i]) * kc;
     const m = this.mouse, km = 1 - Math.exp(-dt * 4);
     m.x += (m.tx - m.x) * km;
     m.y += (m.ty - m.y) * km;
@@ -307,7 +312,7 @@ export class CoreSphere {
 
   draw(t) {
     const { w, h, lctx, ctx, gctx, glow } = this;
-    const [cr, cg, cb] = this.color;
+    const [cr, cg, cb] = this.color.map(Math.round);
     const size = Math.min(w, h) * 0.31 * (1 + this.p.expand + this.level * 0.045);
     const mo = this.mouse;
     const cx = w / 2 + mo.x * w * 0.012, cy = h / 2 + mo.y * h * 0.012;
@@ -526,7 +531,7 @@ export class CoreSphere {
   // companion arc, segmented data bars, end caps and a sweeping highlight.
   drawBrackets(t, cx, cy, size, energy, intro, sc) {
     const { lctx, dpr } = this;
-    const [cr, cg, cb] = this.color;
+    const [cr, cg, cb] = this.color.map(Math.round);
     const ink = (a) => `rgba(${cr},${cg},${cb},${Math.min(1, a * energy * intro)})`;
     const th1 = -this.angles.outer * 1.6 + 0.35;
     const th2 = this.angles.outer * 2.4 + this.angles.flow * 0.05 - 0.5;

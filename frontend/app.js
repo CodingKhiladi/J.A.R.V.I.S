@@ -29,6 +29,18 @@ els.wake.checked = localStorage.getItem("jarvis-wake") === "1";
 els.voice.checked = localStorage.getItem("jarvis-voice") !== "0";
 
 const sphere = new CoreSphere(els.core);
+
+// Jarvis's mood tints the core
+const MOOD_COLOR = {
+  happy: [255, 172, 92], calm: [255, 172, 92], amused: [255, 150, 70], excited: [255, 205, 95],
+  proud: [255, 200, 110], curious: [110, 210, 225], sassy: [255, 110, 165], affectionate: [255, 135, 175],
+  sad: [110, 150, 255], worried: [185, 160, 255], annoyed: [255, 85, 65], bored: [175, 165, 145],
+};
+function applyMood(mood) {
+  if (!mood || !MOOD_COLOR[mood]) return;
+  sphere.setColor(MOOD_COLOR[mood]);
+  els.core.title = `Feeling ${mood}`;
+}
 window.jarvisCore = sphere; // handy from the devtools console
 
 // ---------- State ----------
@@ -87,6 +99,7 @@ async function checkStatus() {
     else if (data.ai) setReadout(els.roAI, "ok", "AI cloud", `Claude model ${data.model}`);
     else setReadout(els.roAI, "warn", "AI off", "Start Ollama for an offline brain, or add an Anthropic API key");
     setOfflineVoice(data.voice || {});
+    if (!checkStatus.moodSet) { applyMood(data.mood); checkStatus.moodSet = true; }
   } catch {
     setReadout(els.roServer, "bad", "Offline", "Backend not reachable");
     setReadout(els.roAI, "bad", "AI off", "Backend not reachable");
@@ -285,7 +298,8 @@ async function send(text) {
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = await res.json();
     els.stateMeta.textContent = `${data.skill} ${data.ms} ms`;
-    const entry = addEntry("Jarvis", data.reply, { meta: `${data.skill} ${data.ms} ms`, error: data.skill === "error" });
+    applyMood(data.mood);
+    const entry = addEntry("Jarvis", data.reply, { meta: data.mood ? `feeling ${data.mood}` : `${data.skill} ${data.ms} ms`, error: data.skill === "error" });
     renderCard(entry, data.card);
     runAction(data.action, entry);
     showCaption(text, data.reply);
@@ -555,7 +569,8 @@ function onServerEvent(ev) {
     showCaption(ev.text, "");
   } else if (ev.type === "reply") {
     els.stateMeta.textContent = `${ev.skill} ${ev.ms} ms`;
-    const entry = addEntry("Jarvis", ev.reply, { meta: `${ev.skill} ${ev.ms} ms`, error: ev.skill === "error" });
+    applyMood(ev.mood);
+    const entry = addEntry("Jarvis", ev.reply, { meta: ev.mood ? `feeling ${ev.mood}` : `${ev.skill} ${ev.ms} ms`, error: ev.skill === "error" });
     renderCard(entry, ev.card);
     if (ev.action?.type === "timer") startTimer(ev.action.seconds, ev.action.label, { silent: true });
     showCaption(ev.heard, ev.reply);
