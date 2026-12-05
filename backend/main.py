@@ -22,7 +22,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import assistant, device, memory, persona, skills, tts, voice  # noqa: F401 - device registers its skills
+from . import agent, assistant, device, memory, persona, skills, tts, voice  # noqa: F401 - device registers its skills
 from .brain import Brain, BrainError, BrainUnavailable
 from .local_brain import LocalBrain
 
@@ -37,6 +37,9 @@ VERSION = "3.0.0"
 BRAIN_MODE = os.environ.get("JARVIS_BRAIN", "auto").lower()  # auto, local or claude
 CONFIRM_SECONDS = 30
 VOICE_SESSION = "voice"
+AGENT = re.compile(r"^(?:agent(?: mode)?|work on this|get to work)\b[:,]?\s*(?P<task>.*)$", re.I)
+AGENT_IN = re.compile(r"^(?:in|inside)\s+(?P<dir>\S+?)\s*[:,]\s*(?P<task>.+)$", re.I)
+AGENT_STOP = re.compile(r"^(?:stop|cancel|abort) (?:the )?(?:agent|task|work)$", re.I)
 CHAT_SKILLS = {"greeting", "joke"}  # canned replies the AI friend handles better when it's on
 
 
@@ -57,6 +60,8 @@ voice_loop: voice.VoiceLoop | None = None
 voice_note = "off"
 mood = "calm"
 _loop: asyncio.AbstractEventLoop | None = None
+agent_task: asyncio.Task | None = None
+agent_approval: asyncio.Future | None = None
 
 
 class Command(BaseModel):
@@ -204,6 +209,22 @@ async def notes():
 # --- Answering ----------------------------------------------------------------
 
 async def handle(text: str, session: str) -> skills.Reply:
+    global agent_approval, agent_task
+    # The agent is waiting for a yes or no
+    if agent_approval is not None and not agent_approval.done():
+        answer = skills.normalize(text)
+        if YES.match(answer) or NO.match(answer):
+            agent_approval.set_result(bool(YES.match(answer)))
+            return skills.Reply("Right away, Boss." if YES.match(answer) else "Understood, I won't.", skill="agent")
+    query = skills.normalize(text)
+    if AGENT_STOP.match(query):
+        if agent_task and not agent_task.done():
+            agent_task.cancel()
+            return skills.Reply("Agent stopped, Boss.", skill="agent")
+        return skills.Reply("There's no task running.", skill="agent")
+    found = AGENT.match(query)
+    if found:
+        return await start_agent(found.group("task").strip())
     # A risky action ("shut down") waits for a yes or no
     waiting = pending.pop(session, None)
     if waiting and time.monotonic() - waiting[1] < CONFIRM_SECONDS:
@@ -225,6 +246,60 @@ async def handle(text: str, session: str) -> skills.Reply:
             pending[session] = (reply, time.monotonic())
         return reply
     return await ask_brain(text, session)
+
+
+async def start_agent(task: str) -> skills.Reply:
+    """Give Jarvis a job to work on by himself, in the background."""
+    global agent_task
+    if agent_task and not agent_task.done():
+        return skills.Reply("I'm still on a task, Boss. Say \"stop agent\" to cancel it first.", skill="agent")
+    if not task:
+        return skills.Reply("Tell me the job, like: agent, find the bug in my login code.", skill="agent")
+    root = os.environ.get("JARVIS_WORKSPACE", str(Path.home()))
+    where = AGENT_IN.match(task)
+    if where:
+        root, task = where.group("dir"), where.group("task")
+    workspace = agent.Workspace(root)
+    if not workspace.root.is_dir():
+        return skills.Reply(f"I can't find the folder {root}, Boss.", skill="agent")
+    model = await agent.ollama_model()
+    if not model:
+        return skills.Reply("I need Ollama running with a model to work on my own, Boss.", skill="agent")
+    agent_task = asyncio.ensure_future(_run_agent(task, workspace, model))
+    return skills.Reply(f"On it, Boss. Working in {workspace.root.name or 'your home folder'}, "
+                        f"and I'll ask before I change anything.", skill="agent")
+
+
+async def _agent_say(text: str, heard: str = "") -> None:
+    emit({"type": "reply", "source": "agent", "heard": heard, "reply": text, "skill": "agent", "action": None, "mood": mood})
+    await asyncio.to_thread(tts.speak, text)
+
+
+async def _run_agent(task: str, workspace: agent.Workspace, model: str) -> None:
+    global agent_approval
+    async def approve(what: str) -> bool:
+        global agent_approval
+        agent_approval = asyncio.get_running_loop().create_future()
+        await _agent_say(f"I want to {what}. Say yes or no.")
+        try:
+            return await asyncio.wait_for(agent_approval, timeout=120)
+        except asyncio.TimeoutError:
+            return False
+        finally:
+            agent_approval = None
+
+    def progress(step: str) -> None:
+        log.info("agent: %s", step)
+        emit({"type": "agent", "text": step})
+
+    try:
+        result = await agent.run(task, workspace, agent.ollama_chat(model), approve, progress)
+    except asyncio.CancelledError:
+        raise
+    except Exception as exc:  # noqa: BLE001 - tell the user instead of dying silently
+        log.warning("Agent failed: %s", exc)
+        result = f"That task hit a snag, Boss: {exc}"
+    await _agent_say(result, heard=task)
 
 
 async def ask_brain(text: str, session: str) -> skills.Reply:
