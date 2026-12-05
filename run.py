@@ -1,8 +1,13 @@
-"""Start J.A.R.V.I.S: python run.py, then open http://localhost:8000
+"""Start J.A.R.V.I.S: python run.py
+
+Jarvis opens in its own window, like a normal app, when pywebview is installed
+(it is in requirements-offline.txt). Otherwise it opens in the browser at
+http://localhost:8000. JARVIS_UI=browser forces the browser and JARVIS_UI=none
+runs only the server.
 
 Works from a terminal or an IDE such as PyCharm. Before starting it checks the
-Python version, the installed packages and the port, and it opens the browser
-only once the server is answering, so the page never loads too early.
+Python version, the installed packages and the port, and it opens the window
+or browser only once the server is answering.
 """
 
 import importlib.util
@@ -97,6 +102,60 @@ def open_when_ready(url: str, host: str, port: int, timeout: float = 30) -> None
     print(f"The server did not start within {timeout:.0f} seconds; see the errors above.", file=sys.stderr)
 
 
+def wait_until_up(host: str, port: int, timeout: float = 60) -> bool:
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        if not port_free(host, port):
+            return True
+        time.sleep(0.2)
+    return False
+
+
+def ui_mode() -> str:
+    mode = os.environ.get("JARVIS_UI", "").lower()
+    if os.environ.get("JARVIS_NO_BROWSER") == "1":
+        return "none"
+    if mode in ("app", "browser", "none"):
+        return mode
+    return "app" if importlib.util.find_spec("webview") else "browser"
+
+
+def name_the_app() -> None:
+    """On macOS, show "Jarvis" and its icon in the menu bar and Dock, not "Python"."""
+    if sys.platform != "darwin":
+        return
+    try:
+        from AppKit import NSApplication, NSImage
+        from Foundation import NSBundle
+
+        info = NSBundle.mainBundle().localizedInfoDictionary() or NSBundle.mainBundle().infoDictionary()
+        if info is not None:
+            info["CFBundleName"] = "Jarvis"
+        icon = os.path.join(ROOT, "assets", "jarvis.png")
+        if os.path.exists(icon):
+            NSApplication.sharedApplication().setApplicationIconImage_(NSImage.alloc().initByReferencingFile_(icon))
+    except Exception:  # noqa: BLE001 - cosmetic only
+        pass
+
+
+def run_app(url: str, host: str, port: int) -> None:
+    """Run the server in the background and show Jarvis in a native window."""
+    import uvicorn
+    import webview
+
+    server = uvicorn.Server(uvicorn.Config("backend.main:app", host=host, port=port))
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    if not wait_until_up(host, port):
+        fail("The server did not start; see the errors above.")
+    name_the_app()
+    webview.create_window("Jarvis", url, width=1280, height=820, min_size=(720, 560),
+                          background_color="#0a0908", text_select=True)
+    webview.start()  # returns when the window is closed
+    server.should_exit = True
+    thread.join(timeout=5)
+
+
 def main() -> None:
     check_python()
     check_project()
@@ -110,14 +169,25 @@ def main() -> None:
     probe = "127.0.0.1" if host in ("0.0.0.0", "::") else host
     url = f"http://localhost:{port}"
 
+    mode = ui_mode()
     if not port_free(probe, port):
+        if mode == "app" and os.environ.get("JARVIS_ATTACH") == "1":
+            import webview  # Jarvis is already running: just open a window onto it
+
+            name_the_app()
+            webview.create_window("Jarvis", url, width=1280, height=820, background_color="#0a0908")
+            webview.start()
+            return
         fail(
             f"Port {port} is already in use, maybe by another copy of J.A.R.V.I.S.\n"
             f"Stop it, or use another port: set JARVIS_PORT=8001 and run again."
         )
 
-    print(f"Starting J.A.R.V.I.S on {url} (press Ctrl+C to stop)")
-    if os.environ.get("JARVIS_NO_BROWSER") != "1":
+    print(f"Starting J.A.R.V.I.S on {url} (close the window or press Ctrl+C to stop)")
+    if mode == "app":
+        run_app(url, probe if host in ("0.0.0.0", "::") else host, port)
+        return
+    if mode == "browser":
         threading.Thread(target=open_when_ready, args=(url, probe, port), daemon=True).start()
 
     import uvicorn

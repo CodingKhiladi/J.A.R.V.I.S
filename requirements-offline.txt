@@ -1,7 +1,9 @@
-# Offline voice: "Hey Jarvis" wake word, speech recognition and spoken replies,
-# all on this computer. Install after requirements.txt:
+# Offline voice: "Hey Jarvis" wake word, speech recognition, a natural neural
+# voice, and the native app window. Install after requirements.txt:
 #   pip install -r requirements-offline.txt
 numpy>=1.26
 sounddevice>=0.4.6
 openwakeword>=0.6
 faster-whisper>=1.0
+kokoro-onnx>=0.4
+pywebview>=5.0

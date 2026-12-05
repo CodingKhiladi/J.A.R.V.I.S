@@ -6,9 +6,11 @@ Your own AI friend that lives on your computer and works without the internet. S
 
 ## Features
 
-- **Offline voice:** an always-on "Hey Jarvis" wake word ([openWakeWord](https://github.com/dscripka/openWakeWord)), speech recognition with [faster-whisper](https://github.com/SYSTRAN/faster-whisper), and spoken replies with your operating system's voices. Audio never leaves the computer.
+- **Offline voice:** an always-on "Hey Jarvis" wake word ([openWakeWord](https://github.com/dscripka/openWakeWord)), speech recognition with [faster-whisper](https://github.com/SYSTRAN/faster-whisper), and a natural neural voice ([Kokoro](https://github.com/thewh1teagle/kokoro-onnx)) that starts talking within half a second. Audio never leaves the computer.
+- **A real app:** Jarvis opens in its own window, not a browser tab. On a Mac, `python scripts/make_mac_app.py` installs Jarvis.app with its own icon, so you can launch it from Spotlight, Launchpad or the Dock.
 - **Device control:** open and close apps, set the volume, change the brightness, pause or skip music, take screenshots, open folders, check the battery and system load, lock, sleep, restart and shut down. Anything that could lose work asks "Say yes to confirm" first.
 - **A friend, not a menu:** Jarvis chats casually, matches your language (Hinglish included), teases, roasts you back and has moods that tint the core: gold when happy, blue when sad, red when annoyed, pink when affectionate. It remembers what you tell it about yourself and brings it up later. Ask "what do you know about me?" to see it, or say "forget everything about me" to wipe it.
+- **It acts on what you mean:** when you phrase a command in your own words, the AI brain turns it into the command itself, so "it's way too loud in here" works, and risky actions still ask first.
 - **Local AI brain:** open questions go to a model running on your machine through [Ollama](https://ollama.com), with memory of the conversation. Claude is an optional cloud brain, and without either, Jarvis falls back to Wikipedia.
 - **Built-in skills:** these answer instantly, and most work without an API key.
 
@@ -30,6 +32,9 @@ Your own AI friend that lives on your computer and works without the internet. S
   | "Take a screenshot" / "Open downloads" | Saved to `~/Pictures/Jarvis` / opens the folder |
   | "Battery" / "How's my computer doing?" | Battery, CPU, memory and disk |
   | "Lock the screen" / "Shut down the computer" | Power (shut down, restart and sleep ask first) |
+  | "Remind me to call mom at 5 pm" / "Remind me in 20 minutes to stretch" | Spoken reminders that survive a restart ("What are my reminders?", "Clear my reminders") |
+  | "Focus mode for 45 minutes" / "End focus" | Mutes the sound and tells you when the time is up |
+  | "Is my Mac secure?" | Reads the real state of disk encryption, firewall, SIP and Gatekeeper, and counts apps listening for outside connections (Mac only) |
   | "Tell me a joke" / "Help" | Jokes, and a list of what Jarvis can do |
 
 - **Interface:** a dark console built around a circuit-trace sphere: a pulsing core held by two gimbal rings, instrument brackets and energy flowing through the traces. It reacts when Jarvis is listening, thinking or speaking, leans toward your cursor, glows when you hover over it and surges when clicked. Spoken commands appear live in the log, even when you talked to Jarvis from across the room. There are cards for weather, Wikipedia and notes, and the layout works on phones.
@@ -63,7 +68,7 @@ It opens at http://localhost:8000. Typing and the browser's push-to-talk work ri
    ollama pull llama3.1:8b
    ```
 
-3. Run `python run.py`. The top bar shows **Voice offline** and **AI local** when both are on. Say "Hey Jarvis", pause for a moment, then give the command.
+3. Run `python run.py`. Jarvis opens in its own window. To get a Mac app you can open from Spotlight or the Dock, run `python scripts/make_mac_app.py` once, using the project's Python. The top bar shows **Voice offline** and **AI local** when both are on. Say "Hey Jarvis", pause for a moment, then give the command.
 
 Talking to it:
 
@@ -99,11 +104,13 @@ The top bar then shows **AI cloud**. Jarvis uses `claude-opus-5-5` at low effort
 | `JARVIS_LOCAL_MODEL` | `llama3.1:8b` | Ollama model for the local brain. On 8 GB Macs use `llama3.2` |
 | `OLLAMA_HOST` | `http://127.0.0.1:11434` | Where Ollama runs |
 | `JARVIS_VOICE` | `1` | `0` turns the offline voice off |
-| `JARVIS_WHISPER` | `base.en` | Whisper model: `tiny.en` is faster, `small.en` more accurate |
+| `JARVIS_WHISPER` | `small.en` | Whisper model: `base.en` is faster, `medium.en` more accurate |
+| `JARVIS_UI` | `app` | `app` (own window), `browser` or `none` (server only) |
 | `JARVIS_BARGE_IN` | `wake` | How to interrupt Jarvis: `wake` ("Hey Jarvis"), `speech` (just talk; headphones) or `off` |
 | `JARVIS_FOLLOW_UP` | `5` | Seconds to keep listening after an answer; `0` turns follow-ups off |
 | `JARVIS_WAKE_THRESHOLD` | `0.5` | Wake word sensitivity from 0 to 1. Lower it if Jarvis misses you |
-| `JARVIS_TTS_VOICE` / `JARVIS_TTS_RATE` | system default | Voice and words per minute for spoken replies (e.g. `Daniel`, `190`) |
+| `JARVIS_TTS_VOICE` | `bm_george` | Kokoro voice: `bm_george`, `bm_fable`, `bm_lewis`, `am_michael`, `am_puck`, `af_heart` and more. With `JARVIS_TTS_ENGINE=system`, a system voice such as `Daniel` |
+| `JARVIS_TTS_SPEED` | `1.05` | How fast the Kokoro voice talks |
 | `JARVIS_SCREENSHOT_DIR` | `~/Pictures/Jarvis` | Where screenshots are saved |
 | `ANTHROPIC_API_KEY` | none | Turns on Claude as the cloud brain |
 | `JARVIS_MODEL` | `claude-opus-5-5` | Claude model for the brain |
@@ -172,6 +179,7 @@ The tests run offline and never touch the real computer: device commands are rec
 backend/   main.py (API, events) · skills.py · device.py · voice.py · tts.py
            persona.py (personality, moods, memory of you)
            local_brain.py (Ollama) · brain.py (Claude) · memory.py
+scripts/   make_mac_app.py (builds Jarvis.app) · make_icon.py
 frontend/  index.html · styles.css · app.js · sphere.js (the animated core)
 tests/     test_skills.py · test_brain.py · test_offline.py · test_persona.py
 run.py     starts the server and opens the browser
