@@ -61,6 +61,7 @@ _loop: asyncio.AbstractEventLoop | None = None
 class Command(BaseModel):
     text: str = Field(min_length=1, max_length=2000)
     session: str = Field(default="default", max_length=64)
+    speak: bool = False  # say the reply with the server's (neural) voice
 
 
 # --- Live events --------------------------------------------------------------
@@ -100,6 +101,7 @@ async def startup() -> None:
     global _loop, voice_loop, voice_note
     _loop = asyncio.get_running_loop()
     await local_brain.refresh(force=True)
+    asyncio.ensure_future(asyncio.to_thread(tts.warm))
     if local_brain.available:
         log.info("Local brain: Ollama model %s", local_brain.model)
         asyncio.ensure_future(local_brain.warm())
@@ -141,7 +143,8 @@ async def status():
     kind, model = brain_info()
     voice_status = voice_loop.status() if voice_loop else {"enabled": False, "state": "off", "error": voice_note}
     return {"online": True, "version": VERSION, "ai": kind is not None, "brain": kind,
-            "model": model, "voice": voice_status, "tts": tts.available(), "mood": mood}
+            "model": model, "voice": voice_status, "tts": tts.available(), "mood": mood,
+            "tts_engine": "kokoro" if tts._kokoro is not None else "system"}
 
 
 @app.post("/api/command")
@@ -151,7 +154,19 @@ async def command(cmd: Command):
     result = reply.to_dict()
     result["ms"] = round((time.perf_counter() - started) * 1000)
     log.info("%-9s %4dms  %r", reply.skill, result["ms"], cmd.text[:80])
+    if cmd.speak and reply.text:
+        asyncio.ensure_future(_say(reply.text))
     return result
+
+
+async def _say(text: str) -> None:
+    """Speak a typed command's reply with the server voice, showing it on the core."""
+    tts.stop()
+    await asyncio.sleep(0.05)
+    tts.on_level = tts.on_level or (lambda lv: emit({"type": "level", "level": round(lv, 3)}))
+    emit({"type": "state", "state": "speaking", "source": "typed"})
+    await asyncio.to_thread(tts.speak, text)
+    emit({"type": "state", "state": "idle", "source": "typed"})
 
 
 @app.post("/api/voice/listen")
@@ -161,6 +176,13 @@ async def voice_listen():
         return {"ok": False, "error": voice_loop.error if voice_loop else voice_note}
     tts.stop()
     voice_loop.listen_now()
+    return {"ok": True}
+
+
+@app.post("/api/stop")
+async def stop_speaking():
+    """Stop talking right now."""
+    tts.stop()
     return {"ok": True}
 
 

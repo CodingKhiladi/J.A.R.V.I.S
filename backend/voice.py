@@ -8,7 +8,7 @@ Pipeline (all on this computer, no internet):
 
 Install the extra packages with `pip install -r requirements-offline.txt`.
 Settings: JARVIS_VOICE=0 turns it off, JARVIS_WHISPER picks the Whisper model
-(tiny.en, base.en, small.en; default base.en), JARVIS_WAKE_THRESHOLD sets the
+(tiny.en, base.en, small.en, medium.en; default small.en), JARVIS_WAKE_THRESHOLD sets the
 wake word sensitivity (0 to 1, default 0.5).
 
 While Jarvis talks it keeps listening: say "Hey Jarvis" to cut it off and give
@@ -35,7 +35,7 @@ log = logging.getLogger("jarvis.voice")
 
 RATE = 16000
 FRAME = 1280  # 80 ms, the frame size openWakeWord expects
-WHISPER_MODEL = os.environ.get("JARVIS_WHISPER", "base.en")
+WHISPER_MODEL = os.environ.get("JARVIS_WHISPER", "small.en")
 WAKE_THRESHOLD = float(os.environ.get("JARVIS_WAKE_THRESHOLD", "0.5"))
 BARGE_IN = os.environ.get("JARVIS_BARGE_IN", "wake").lower()  # wake, speech or off
 FOLLOW_UP = float(os.environ.get("JARVIS_FOLLOW_UP", "5") or 0)  # seconds; 0 turns it off
@@ -212,6 +212,7 @@ class VoiceLoop:
                 pass
 
         listener = Listener(self._wake_score)
+        tts.on_level = lambda lv: self.emit({"type": "level", "level": round(lv, 3)})
         try:
             stream = sd.InputStream(samplerate=RATE, channels=1, dtype="int16",
                                     blocksize=FRAME, callback=on_audio)
