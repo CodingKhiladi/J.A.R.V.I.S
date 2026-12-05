@@ -36,10 +36,15 @@ const MOOD_COLOR = {
   proud: [255, 200, 110], curious: [110, 210, 225], sassy: [255, 110, 165], affectionate: [255, 135, 175],
   sad: [110, 150, 255], worried: [185, 160, 255], annoyed: [255, 85, 65], bored: [175, 165, 145],
 };
+// Each form has a base colour (and shape); moods pull it toward the mood's colour
+let baseColor = [255, 172, 92];
+let lastMood = "calm";
 function applyMood(mood) {
-  if (!mood || !MOOD_COLOR[mood]) return;
-  sphere.setColor(MOOD_COLOR[mood]);
-  els.core.title = `Feeling ${mood}`;
+  if (mood && MOOD_COLOR[mood]) lastMood = mood;
+  const t = MOOD_COLOR[lastMood] || baseColor;
+  const pull = lastMood === "calm" || lastMood === "happy" ? 0 : 0.45;
+  sphere.setColor(baseColor.map((c, i) => Math.round(c + (t[i] - c) * pull)));
+  els.core.title = `Feeling ${lastMood}`;
 }
 window.jarvisCore = sphere; // handy from the devtools console
 
