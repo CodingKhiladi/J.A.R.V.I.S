@@ -73,3 +73,10 @@ def test_what_do_you_know_about_me():
     persona.remember(["They love biryani"])
     reply = asyncio.run(main.handle("what do you know about me", "s"))
     assert "biryani" in reply.text
+
+
+def test_do_tags_are_stripped_and_listed():
+    raw = "[mood: calm] On it, Boss. [do: set volume to 40] [do: take a screenshot] [do: a] [remember: Likes quiet]"
+    text, mood, facts = persona.parse(raw)
+    assert text == "On it, Boss." and facts == ["Likes quiet"]
+    assert persona.actions(raw) == ["set volume to 40", "take a screenshot"]
