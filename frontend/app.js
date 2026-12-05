@@ -57,6 +57,7 @@ let state = "idle";
 let offlineVoice = false; // true when the backend runs the wake word and Whisper
 let serverState = "off";
 let pulseRAF = 0;
+let serverVoice = false; // the backend speaks with its own (neural) voice
 const SPHERE_STATE = { offline: "wake", loading: "thinking" };
 function setState(next) {
   state = next;
@@ -99,6 +100,7 @@ async function checkStatus() {
     else if (data.ai) setReadout(els.roAI, "ok", "AI cloud", `Claude model ${data.model}`);
     else setReadout(els.roAI, "warn", "AI off", "Start Ollama for an offline brain, or add an Anthropic API key");
     setOfflineVoice(data.voice || {});
+    serverVoice = Boolean(data.tts);
     if (!checkStatus.moodSet) { applyMood(data.mood); checkStatus.moodSet = true; }
   } catch {
     setReadout(els.roServer, "bad", "Offline", "Backend not reachable");
@@ -293,7 +295,7 @@ async function send(text) {
     const res = await fetch("/api/command", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ text, session }),
+      body: JSON.stringify({ text, session, speak: serverVoice && els.voice.checked }),
     });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = await res.json();
@@ -303,7 +305,7 @@ async function send(text) {
     renderCard(entry, data.card);
     runAction(data.action, entry);
     showCaption(text, data.reply);
-    await speak(data.reply);
+    if (!serverVoice) await speak(data.reply); // otherwise the server speaks it
   } catch (err) {
     const msg = "I can't reach my server. Is the backend running?";
     addEntry("Jarvis", msg, { error: true, meta: String(err.message || err) });
@@ -361,6 +363,7 @@ function speak(text) {
   });
 }
 function stopSpeaking() {
+  if (serverVoice && state === "speaking") fetch("/api/stop", { method: "POST" }).catch(() => {});
   if ("speechSynthesis" in window) speechSynthesis.cancel();
   cancelAnimationFrame(speakRAF);
 }
@@ -549,7 +552,7 @@ async function listenOffline() {
 function onServerEvent(ev) {
   if (ev.type === "state") {
     serverState = ev.state;
-    if (busy) return; // a typed command is in flight; the browser owns the sphere
+    if (busy && ev.source !== "typed") return; // a typed command is in flight; the browser owns the sphere
     if (ev.state === "idle") setState(offlineVoice ? "offline" : "idle");
     else if (ev.state === "loading") setState("loading");
     else if (ev.state === "error") { notify(ev.error || "Offline voice stopped"); checkStatus(); }
@@ -563,7 +566,8 @@ function onServerEvent(ev) {
       if (ev.state === "speaking") { sphere.surge?.(); pulseSpeech(); }
     }
   } else if (ev.type === "level") {
-    if (state === "listening") setLevel(ev.level);
+    if (state === "speaking") cancelAnimationFrame(pulseRAF); // real voice levels beat the fake rhythm
+    if (state === "listening" || state === "speaking") setLevel(ev.level);
   } else if (ev.type === "heard") {
     addEntry("You", ev.text, { meta: "voice" });
     showCaption(ev.text, "");
