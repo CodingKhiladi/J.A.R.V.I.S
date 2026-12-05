@@ -185,6 +185,18 @@ def test_listener_wake_then_utterance():
     assert lis.state == "idle"
 
 
+def test_follow_up_listen_uses_its_own_timeout():
+    lis = voice.Listener(lambda f: 0.0, no_speech_timeout=5.0)
+    lis.listen_now(timeout=0.5)
+    kinds = [e[0] for e in (lis.feed(f) for f in frames(1.0, 50)) if e]
+    assert kinds == ["timeout"]
+
+
+@pytest.mark.parametrize("said", ["stop", "never mind", "Stop."])
+def test_stop_command(said):
+    assert say(said).skill == "stop"
+
+
 def test_listener_times_out_without_speech():
     lis = voice.Listener(lambda f: 0.0, no_speech_timeout=1.0)
     lis.listen_now()
