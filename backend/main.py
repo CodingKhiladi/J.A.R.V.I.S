@@ -12,6 +12,7 @@ import contextlib
 import logging
 import os
 import re
+import sys
 import time
 import webbrowser
 from pathlib import Path
@@ -21,7 +22,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import device, memory, persona, skills, tts, voice  # noqa: F401 - device registers its skills
+from . import assistant, device, memory, persona, skills, tts, voice  # noqa: F401 - device registers its skills
 from .brain import Brain, BrainError, BrainUnavailable
 from .local_brain import LocalBrain
 
@@ -105,6 +106,7 @@ async def startup() -> None:
     if local_brain.available:
         log.info("Local brain: Ollama model %s", local_brain.model)
         asyncio.ensure_future(local_brain.warm())
+    asyncio.ensure_future(_reminder_loop())
     if os.environ.get("JARVIS_VOICE", "1") == "0":
         voice_note = "turned off with JARVIS_VOICE=0"
         return
@@ -238,12 +240,18 @@ async def ask_brain(text: str, session: str) -> skills.Reply:
         try:
             raw = await current.ask(session, text)
             said, felt, facts = persona.parse(raw)
+            ran = await _run_actions(persona.actions(raw), session)
             if facts:
                 persona.remember(facts)
             elif current is local_brain:
                 asyncio.ensure_future(_learn(text))
             mood = felt or mood
-            return skills.Reply(said or "Hmm.", skill="ai", extra={"mood": mood, "learned": facts})
+            reply = skills.Reply(said or "Hmm.", skill="ai", extra={"mood": mood, "learned": facts})
+            if ran is not None:  # the model did something for them; keep its action and any confirmation
+                reply.action, reply.pending = ran.action, ran.pending
+                if ran.pending is not None:
+                    pending[session] = (ran, time.monotonic())
+            return reply
         except BrainUnavailable:
             continue
         except BrainError as exc:
@@ -259,6 +267,21 @@ async def ask_brain(text: str, session: str) -> skills.Reply:
         "Ollama (offline) or add an Anthropic API key to give me a brain.",
         skill="unknown",
     )
+
+
+async def _run_actions(commands: list[str], session: str) -> skills.Reply | None:
+    """Run commands the AI chose through the normal skills, so risky ones still ask first."""
+    last = None
+    for command in commands:
+        try:
+            result = await skills.run_skills(command)
+        except Exception as exc:  # noqa: BLE001 - the chat answer still goes out
+            log.warning("Action %r failed: %s", command, exc)
+            continue
+        if result is not None and result.skill not in CHAT_SKILLS:
+            log.info("AI action %r -> %s", command, result.skill)
+            last = result
+    return last
 
 
 async def _learn(text: str) -> None:
@@ -278,6 +301,20 @@ async def _timer(seconds: int, label: str) -> None:
     message = f"Boss, your {label} timer is done."
     emit({"type": "timer_done", "text": message})
     await asyncio.to_thread(tts.speak, message)
+
+
+async def _reminder_loop() -> None:
+    """Speak reminders when their time comes."""
+    while True:
+        await asyncio.sleep(5)
+        for item in await asyncio.to_thread(assistant.due):
+            if item.get("kind") == "focus":
+                await asyncio.to_thread(device.run, ["osascript", "-e", "set volume without output muted"]) if sys.platform == "darwin" else None
+                message = item["text"]
+            else:
+                message = f"Boss, reminder: {item['text']}."
+            emit({"type": "timer_done", "text": message})
+            await asyncio.to_thread(tts.speak, message)
 
 
 async def handle_voice(text: str) -> dict:

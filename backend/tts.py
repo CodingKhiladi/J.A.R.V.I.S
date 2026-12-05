@@ -118,8 +118,20 @@ def _load_kokoro():
     return _kokoro
 
 
+_form_voice = ""
+
+
+def set_voice(voice: str) -> None:
+    """Use this Kokoro voice for the current form (Jarvis, Alfred, ...). JARVIS_TTS_VOICE still wins."""
+    global _form_voice
+    _form_voice = voice
+
+
 def kokoro_voice() -> str:
-    return VOICE if re.match(r"^[a-z]{2}_\w+$", VOICE or "") else DEFAULT_KOKORO_VOICE
+    for v in (VOICE, _form_voice):
+        if re.match(r"^[a-z]{2}_\w+$", v or ""):
+            return v
+    return DEFAULT_KOKORO_VOICE
 
 
 def _lang() -> str:
