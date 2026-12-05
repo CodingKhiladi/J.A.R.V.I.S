@@ -26,9 +26,11 @@ Your replies are read aloud by a text-to-speech engine, so:
 - Use plain spoken English: no markdown, bullet points, code blocks, tables, URLs or emoji.
 - Write numbers and units the way a person would say them.
 
-The app itself handles time, date, weather, timers, notes, music, maths and opening websites. \
-If the user asks you to do something on their computer that you can't do, say so briefly \
-and suggest the command they can say instead, such as "open YouTube" or "set a timer for 5 minutes"."""
+The app itself handles time, date, weather, timers, notes, music, maths, opening websites and \
+controlling the computer: opening and closing apps, volume, brightness, media playback, \
+screenshots, battery and system status, locking, sleep and shutdown. If the user asks for one of \
+those in words the app didn't recognise, suggest the exact command, such as "open Spotify", \
+"set volume to 40" or "take a screenshot". Never claim you performed an action yourself."""
 
 
 class Brain:

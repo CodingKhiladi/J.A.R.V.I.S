@@ -36,20 +36,38 @@ class Reply:
     action: dict | None = None
     skill: str = "chat"
     extra: dict = field(default_factory=dict)
+    # An action that only runs after the user confirms ("yes"); see main.handle
+    pending: Callable[[], str] | None = field(default=None, repr=False)
 
     def to_dict(self) -> dict:
-        return {"reply": self.text, "action": self.action, "skill": self.skill, **self.extra}
+        data = {"reply": self.text, "action": self.action, "skill": self.skill, **self.extra}
+        if self.pending is not None:
+            data["confirm"] = True
+        return data
 
 
 SkillFn = Callable[[re.Match, str], Awaitable[Reply | None]]
 _SKILLS: list[tuple[re.Pattern, SkillFn]] = []
 
 
-def skill(pattern: str):
-    """Register a skill for commands matching `pattern` (case-insensitive)."""
+_first = 0
+
+
+def skill(pattern: str, first: bool = False):
+    """Register a skill for commands matching `pattern` (case-insensitive).
+
+    Skills are tried in registration order; `first=True` skills (device control)
+    are tried before all the others, in the order they were registered.
+    """
 
     def register(fn: SkillFn) -> SkillFn:
-        _SKILLS.append((re.compile(pattern, re.IGNORECASE), fn))
+        global _first
+        entry = (re.compile(pattern, re.IGNORECASE), fn)
+        if first:
+            _SKILLS.insert(_first, entry)
+            _first += 1
+        else:
+            _SKILLS.append(entry)
         return fn
 
     return register
@@ -94,9 +112,11 @@ async def greet(_m, _q):
 @skill(r"^(help|what can you do|commands|what are your (skills|commands))")
 async def help_(_m, _q):
     return Reply(
-        "I can tell the time and date, check the weather, do maths, search Wikipedia, "
-        "open websites, search Google or YouTube, set timers, keep notes, play your music "
-        "and tell jokes. With an Anthropic API key I can answer almost anything else.",
+        "I can open and close apps, change the volume and brightness, control music, "
+        "take screenshots, check the battery and system, and lock, sleep or shut down the "
+        "computer. I also tell the time and date, check the weather, do maths, set timers, "
+        "keep notes, open websites, search Wikipedia and tell jokes. With a local AI model "
+        "or an Anthropic API key I can answer almost anything else.",
         skill="help",
     )
 
