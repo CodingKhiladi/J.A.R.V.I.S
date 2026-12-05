@@ -1,13 +1,14 @@
 # J.A.R.V.I.S
 
-A voice assistant you talk to in the browser. A Python (FastAPI) backend handles the skills, and Claude handles open questions. Say "Jarvis", ask for anything, and it answers out loud.
+A voice assistant that runs on your own computer and works without the internet. Say "Hey Jarvis" and it listens, understands you with on-device speech recognition, controls your computer, answers with a local AI model, and talks back. Claude can be plugged in as an optional cloud brain.
 
 <!-- Demo: add a screenshot or 20–30 second GIF here, e.g. ![Demo](docs/demo.gif) -->
 
 ## Features
 
-- **Voice in and out:** push-to-talk (click the core or press Space), or a hands-free "Jarvis" wake word. Replies are spoken with your system's voices.
-- **AI brain:** questions the built-in skills can't answer go to Claude, with memory of the conversation. This is optional: without an API key, Jarvis falls back to Wikipedia.
+- **Offline voice:** an always-on "Hey Jarvis" wake word ([openWakeWord](https://github.com/dscripka/openWakeWord)), speech recognition with [faster-whisper](https://github.com/SYSTRAN/faster-whisper), and spoken replies with your operating system's voices. Audio never leaves the computer.
+- **Device control:** open and close apps, set the volume, change the brightness, pause or skip music, take screenshots, open folders, check the battery and system load, lock, sleep, restart and shut down. Anything that could lose work asks "Say yes to confirm" first.
+- **Local AI brain:** open questions go to a model running on your machine through [Ollama](https://ollama.com), with memory of the conversation. Claude is an optional cloud brain, and without either, Jarvis falls back to Wikipedia.
 - **Built-in skills:** these answer instantly, and most work without an API key.
 
   | Say | What happens |
@@ -22,9 +23,15 @@ A voice assistant you talk to in the browser. A Python (FastAPI) backend handles
   | "Remember to call mom" / "What are my notes?" | Saved notes |
   | "Play music" | Plays a random song from your music folder |
   | "What time is it?" / "What's the date?" | Time and date |
+  | "Open Spotify" / "Close Safari" | Opens or quits an app (closing asks first) |
+  | "Set volume to 40" / "Mute" / "Louder" | Volume |
+  | "Brightness up" / "Next song" / "Pause" | Screen and media keys |
+  | "Take a screenshot" / "Open downloads" | Saved to `~/Pictures/Jarvis` / opens the folder |
+  | "Battery" / "How's my computer doing?" | Battery, CPU, memory and disk |
+  | "Lock the screen" / "Shut down the computer" | Power (shut down, restart and sleep ask first) |
   | "Tell me a joke" / "Help" | Jokes, and a list of what Jarvis can do |
 
-- **Interface:** a dark console built around a circuit-trace sphere: a pulsing core held by two gimbal rings, instrument brackets and energy flowing through the traces. It reacts when Jarvis is listening, thinking or speaking. There are cards for weather, Wikipedia and notes, and the layout works on phones.
+- **Interface:** a dark console built around a circuit-trace sphere: a pulsing core held by two gimbal rings, instrument brackets and energy flowing through the traces. It reacts when Jarvis is listening, thinking or speaking, leans toward your cursor, glows when you hover over it and surges when clicked. Spoken commands appear live in the log, even when you talked to Jarvis from across the room. There are cards for weather, Wikipedia and notes, and the layout works on phones.
 
 ## Quick start
 
@@ -39,7 +46,25 @@ pip install -r requirements.txt
 python run.py
 ```
 
-It opens at http://localhost:8000. Allow microphone access when the browser asks.
+It opens at http://localhost:8000. Typing and the browser's push-to-talk work right away. For the full offline assistant, add the voice packages and a local model below.
+
+### Go offline: voice and a local brain
+
+1. Install the voice packages. The first start downloads the wake word and Whisper models once (about 150 MB), and after that everything runs offline.
+
+   ```bash
+   pip install -r requirements-offline.txt
+   ```
+
+2. Install [Ollama](https://ollama.com/download), then pull a model:
+
+   ```bash
+   ollama pull llama3.2
+   ```
+
+3. Run `python run.py`. The top bar shows **Voice offline** and **AI local** when both are on. Say "Hey Jarvis", pause for a moment, then give the command.
+
+On macOS, the first start asks for microphone access for the app that runs Python (Terminal, PyCharm or iTerm). Allow it in System Settings, Privacy & Security, Microphone, then restart Jarvis. Device control works on macOS, Windows and Linux. On Linux it uses `amixer`, `playerctl`, `brightnessctl` and `espeak`, if they are installed.
 
 ### Running in PyCharm
 
@@ -49,7 +74,7 @@ It opens at http://localhost:8000. Allow microphone access when the browser asks
 
 If something is missing, `run.py` prints what is wrong and the exact command to fix it in the Run window. The browser opens only once the server is ready.
 
-### Turn on the AI brain (optional)
+### Add Claude as a cloud brain (optional)
 
 Get an API key at [console.anthropic.com](https://console.anthropic.com), then either export it or put it in a `.env` file. `cp .env.example .env` creates one from the template.
 
@@ -57,13 +82,21 @@ Get an API key at [console.anthropic.com](https://console.anthropic.com), then e
 export ANTHROPIC_API_KEY=sk-ant-...
 ```
 
-When the AI pill in the top bar turns green, the brain is on. Jarvis uses `claude-opus-5-5` at low effort, which keeps replies quick. If a request is declined, it is retried on a fallback model.
+The top bar then shows **AI cloud**. Jarvis uses `claude-opus-5-5` at low effort, which keeps replies quick. If a request is declined, it is retried on a fallback model. When both brains are available, the local one answers first. Set `JARVIS_BRAIN=claude` to prefer Claude.
 
 ### Settings
 
 | Variable | Default | What it does |
 |---|---|---|
-| `ANTHROPIC_API_KEY` | none | Turns on the AI brain |
+| `JARVIS_BRAIN` | `auto` | `auto` (local first), `local` or `claude` |
+| `JARVIS_LOCAL_MODEL` | `llama3.2` | Ollama model for the local brain |
+| `OLLAMA_HOST` | `http://127.0.0.1:11434` | Where Ollama runs |
+| `JARVIS_VOICE` | `1` | `0` turns the offline voice off |
+| `JARVIS_WHISPER` | `base.en` | Whisper model: `tiny.en` is faster, `small.en` more accurate |
+| `JARVIS_WAKE_THRESHOLD` | `0.5` | Wake word sensitivity from 0 to 1. Lower it if Jarvis misses you |
+| `JARVIS_TTS_VOICE` / `JARVIS_TTS_RATE` | system default | Voice and words per minute for spoken replies (e.g. `Daniel`, `190`) |
+| `JARVIS_SCREENSHOT_DIR` | `~/Pictures/Jarvis` | Where screenshots are saved |
+| `ANTHROPIC_API_KEY` | none | Turns on Claude as the cloud brain |
 | `JARVIS_MODEL` | `claude-opus-5-5` | Claude model for the brain |
 | `JARVIS_CITY` | none | Default city for "what's the weather" |
 | `JARVIS_MUSIC_DIR` | `~/Music` | Folder "play music" picks songs from |
@@ -73,19 +106,24 @@ When the AI pill in the top bar turns green, the brain is on. Jarvis uses `claud
 ## How it works
 
 ```
-Browser (frontend/)                      Python (backend/)
-┌──────────────────────────────┐        ┌──────────────────────────────────┐
-│ Web Speech API → text        │  POST  │ main.py   FastAPI: /api/command    │
-│ text → /api/command ─────────┼───────▶│ skills.py regex-routed skills      │
-│ reply ← speechSynthesis      │◀───────┤   no match? → brain.py (Claude)    │
-│ actions: open URL, timers    │  JSON  │ memory.py notes in a JSON file     │
-└──────────────────────────────┘        └──────────────────────────────────┘
+ microphone                                   Python (backend/)
+     │        ┌───────────────────────────────────────────────────────────────┐
+     └───────▶│ voice.py   openWakeWord "hey jarvis" → record → faster-whisper │
+              │ main.py    FastAPI: /api/command, /ws events, confirmations    │
+              │ skills.py  regex-routed skills · device.py  apps, volume, power │
+              │ no match → local_brain.py (Ollama) or brain.py (Claude)        │
+ speakers ◀───┤ tts.py     say / Windows speech / espeak                      │
+              └──────────────┬────────────────────────────────────────────────┘
+                             │ WebSocket events, JSON replies
+              ┌──────────────▼────────────────────────────────────────────────┐
+              │ Browser (frontend/): sphere, captions, log, cards, typing      │
+              └───────────────────────────────────────────────────────────────┘
 ```
 
-1. The browser turns your speech into text and sends it to `/api/command`.
-2. `skills.py` tries each skill's pattern in order. Weather, maths, timers and the other skills reply in milliseconds.
-3. If no skill matches, `brain.py` asks Claude, keeping the last 20 messages of the conversation for context.
-4. The reply comes back as JSON, with optional `action` and `card` fields. The browser speaks the reply, runs the action (open a tab, start a timer) and draws the card.
+1. `voice.py` listens for "Hey Jarvis" in 80 ms frames. After the wake word it records until you stop talking, then Whisper turns the audio into text on the CPU.
+2. `skills.py` tries each skill's pattern in order. Device control, weather, maths, timers and the other skills reply in milliseconds. Shutting down, restarting, sleeping and closing apps wait for a "yes".
+3. If no skill matches, the local model in Ollama answers (or Claude, if configured), keeping the last 20 messages of the conversation for context.
+4. Jarvis speaks the reply and runs the action itself, and every open browser tab shows it live over `/ws`. Typed commands still go through `/api/command`, and without the voice packages the browser's speech recognition is used instead.
 
 ### Add your own skill
 
@@ -101,7 +139,9 @@ async def coin(_match, _query):
 | Method | Path | Body | Returns |
 |---|---|---|---|
 | `POST` | `/api/command` | `{"text": "...", "session": "..."}` | `{"reply", "skill", "action", "card", "ms"}` |
-| `GET` | `/api/status` | none | `{"online", "version", "ai", "model"}` |
+| `GET` | `/api/status` | none | `{"online", "version", "ai", "brain", "model", "voice", "tts"}` |
+| `POST` | `/api/voice/listen` | none | Starts listening now, as if "Hey Jarvis" was said |
+| `WS` | `/ws` | none | Live events: `state`, `level`, `heard`, `reply`, `timer_done` |
 | `GET` | `/api/notes` | none | `{"notes": [...]}` |
 | `POST` | `/api/reset` | `{"session": "..."}` | Clears the AI conversation memory for that session |
 
@@ -115,14 +155,15 @@ pytest
 JARVIS_RELOAD=1 python run.py    # auto-restart on code changes
 ```
 
-The tests run offline. The AI brain is tested with a fake client, so no API key is needed.
+The tests run offline and never touch the real computer: device commands are recorded instead of run, both brains are faked, and the voice listener is fed synthetic audio.
 
 ## Project layout
 
 ```
-backend/   main.py (API) · skills.py · brain.py (Claude) · memory.py
+backend/   main.py (API, events) · skills.py · device.py · voice.py · tts.py
+           local_brain.py (Ollama) · brain.py (Claude) · memory.py
 frontend/  index.html · styles.css · app.js · sphere.js (the animated core)
-tests/     test_skills.py · test_brain.py
+tests/     test_skills.py · test_brain.py · test_offline.py
 run.py     starts the server and opens the browser
 ```
 
@@ -133,6 +174,7 @@ run.py     starts the server and opens the browser
 - [ ] Reminders at a set time, not only countdowns
 - [ ] News headlines and calendar
 - [ ] Desktop app packaging
+- [ ] Train a custom wake word, so you can rename Jarvis
 
 ## License
 

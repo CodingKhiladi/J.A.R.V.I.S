@@ -19,7 +19,9 @@ REQUIRED = {  # import name: pip package
     "uvicorn": "uvicorn[standard]",
     "httpx": "httpx",
     "anthropic": "anthropic",
+    "psutil": "psutil",
 }
+OFFLINE = ("numpy", "sounddevice", "openwakeword", "faster_whisper")
 
 
 def fail(message: str) -> None:
@@ -45,6 +47,10 @@ def check_packages() -> None:
             f'    "{sys.executable}" -m pip install -r "{req}"\n\n'
             "Then run run.py again."
         )
+    if any(importlib.util.find_spec(m) is None for m in OFFLINE) and os.environ.get("JARVIS_VOICE") != "0":
+        req = os.path.join(ROOT, "requirements-offline.txt")
+        print("Tip: for the offline \"Hey Jarvis\" voice, install the extra packages:\n"
+              f'    "{sys.executable}" -m pip install -r "{req}"\n')
 
 
 def load_env(path: str) -> None:
