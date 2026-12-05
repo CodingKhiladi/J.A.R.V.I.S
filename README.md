@@ -64,6 +64,12 @@ It opens at http://localhost:8000. Typing and the browser's push-to-talk work ri
 
 3. Run `python run.py`. The top bar shows **Voice offline** and **AI local** when both are on. Say "Hey Jarvis", pause for a moment, then give the command.
 
+Talking to it:
+
+- **Follow-ups:** after each answer Jarvis keeps listening for 5 seconds, so you can carry on without saying "Hey Jarvis" again.
+- **Interrupting:** say "Hey Jarvis" while it is talking, and it stops and listens to your new command. You can also click the core or press Space. With headphones, set `JARVIS_BARGE_IN=speech` and simply start talking over it. With speakers that would make Jarvis hear itself, so the wake word is the default.
+- **Stopping:** "stop", "never mind" or "that's all".
+
 On macOS, the first start asks for microphone access for the app that runs Python (Terminal, PyCharm or iTerm). Allow it in System Settings, Privacy & Security, Microphone, then restart Jarvis. Device control works on macOS, Windows and Linux. On Linux it uses `amixer`, `playerctl`, `brightnessctl` and `espeak`, if they are installed.
 
 ### Running in PyCharm
@@ -93,6 +99,8 @@ The top bar then shows **AI cloud**. Jarvis uses `claude-opus-5-5` at low effort
 | `OLLAMA_HOST` | `http://127.0.0.1:11434` | Where Ollama runs |
 | `JARVIS_VOICE` | `1` | `0` turns the offline voice off |
 | `JARVIS_WHISPER` | `base.en` | Whisper model: `tiny.en` is faster, `small.en` more accurate |
+| `JARVIS_BARGE_IN` | `wake` | How to interrupt Jarvis: `wake` ("Hey Jarvis"), `speech` (just talk; headphones) or `off` |
+| `JARVIS_FOLLOW_UP` | `5` | Seconds to keep listening after an answer; `0` turns follow-ups off |
 | `JARVIS_WAKE_THRESHOLD` | `0.5` | Wake word sensitivity from 0 to 1. Lower it if Jarvis misses you |
 | `JARVIS_TTS_VOICE` / `JARVIS_TTS_RATE` | system default | Voice and words per minute for spoken replies (e.g. `Daniel`, `190`) |
 | `JARVIS_SCREENSHOT_DIR` | `~/Pictures/Jarvis` | Where screenshots are saved |
