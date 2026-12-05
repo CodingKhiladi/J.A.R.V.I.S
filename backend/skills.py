@@ -443,3 +443,10 @@ JOKES = [
 @skill(r"\b(tell me a joke|a joke|make me laugh|something funny)\b")
 async def joke(_m, _q):
     return Reply(random.choice(JOKES), skill="joke")
+
+
+# --- Stop ---------------------------------------------------------------------
+
+@skill(r"^(stop|stop talking|quiet|be quiet|shut up|enough|never ?mind|cancel|that'?s all|nothing)$")
+async def stop_talking(_m, _q):
+    return Reply("Okay.", skill="stop")

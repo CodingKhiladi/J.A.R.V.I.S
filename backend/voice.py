@@ -10,6 +10,13 @@ Install the extra packages with `pip install -r requirements-offline.txt`.
 Settings: JARVIS_VOICE=0 turns it off, JARVIS_WHISPER picks the Whisper model
 (tiny.en, base.en, small.en; default base.en), JARVIS_WAKE_THRESHOLD sets the
 wake word sensitivity (0 to 1, default 0.5).
+
+While Jarvis talks it keeps listening: say "Hey Jarvis" to cut it off and give
+a new command. With headphones on, set JARVIS_BARGE_IN=speech and just start
+talking (with speakers, Jarvis would hear itself, so the wake word is the
+default). After each answer Jarvis listens for a few seconds for a follow-up,
+so a conversation doesn't need the wake word every time (JARVIS_FOLLOW_UP=0
+turns that off, or set the number of seconds).
 """
 
 from __future__ import annotations
@@ -30,6 +37,8 @@ RATE = 16000
 FRAME = 1280  # 80 ms, the frame size openWakeWord expects
 WHISPER_MODEL = os.environ.get("JARVIS_WHISPER", "base.en")
 WAKE_THRESHOLD = float(os.environ.get("JARVIS_WAKE_THRESHOLD", "0.5"))
+BARGE_IN = os.environ.get("JARVIS_BARGE_IN", "wake").lower()  # wake, speech or off
+FOLLOW_UP = float(os.environ.get("JARVIS_FOLLOW_UP", "5") or 0)  # seconds; 0 turns it off
 PACKAGES = ("numpy", "sounddevice", "openwakeword", "faster_whisper")
 
 
@@ -63,9 +72,13 @@ class Listener:
     _quiet_frames: int = 0
     _frames: int = 0
 
-    def listen_now(self) -> None:
-        """Start recording without waiting for the wake word."""
+    _timeout: float = 0.0
+
+    def listen_now(self, timeout: float | None = None) -> None:
+        """Start recording without waiting for the wake word. `timeout` is how
+        long to wait for speech to begin (default `no_speech_timeout`)."""
         self.state = "recording"
+        self._timeout = timeout or self.no_speech_timeout
         self._buf, self._speech_started, self._quiet_frames, self._frames = [], False, 0, 0
 
     def feed(self, frame) -> tuple[str, object] | None:
@@ -84,7 +97,7 @@ class Listener:
         # recording
         self._buf.append(frame)
         self._frames += 1
-        loud = rms > max(self._noise * 2.5, 350)
+        loud = rms > max(self._noise * 2.5, 250)
         if loud:
             self._speech_started = True
             self._quiet_frames = 0
@@ -96,7 +109,7 @@ class Listener:
             audio = np.concatenate(self._buf)
             self.state = "idle"
             return ("utterance", audio)
-        if not self._speech_started and seconds >= self.no_speech_timeout:
+        if not self._speech_started and seconds >= self._timeout:
             self.state = "idle"
             return ("timeout", None)
         return None
@@ -178,6 +191,8 @@ class VoiceLoop:
         return float(self._wake.predict(frame).get("hey_jarvis", 0.0))
 
     def _run(self) -> None:
+        from . import tts
+
         try:
             self._load()
             import numpy as np
@@ -210,16 +225,65 @@ class VoiceLoop:
         log.info('Offline voice ready. Say "Hey Jarvis".')
         self._set("idle")
         last_level = 0.0
+        speaker: threading.Thread | None = None  # speaks the current reply
+        expect_answer = False
+        loud_frames = 0
+        warmup = 0
+
+        def listen(timeout: float | None = None, why: str = "") -> None:
+            self._wake.reset()
+            listener.listen_now(timeout)
+            self._set("listening", why=why)
+
         while not self._stop.is_set():
             if self._listen_now.is_set():
                 self._listen_now.clear()
-                listener.listen_now()
-                self._set("listening")
+                if speaker and speaker.is_alive():
+                    tts.stop()
+                listen()
             try:
                 frame = self._frames.get(timeout=0.5)
             except queue.Empty:
+                frame = None
+
+            # Jarvis is talking: keep an ear open so you can cut in
+            if speaker is not None:
+                if speaker.is_alive():
+                    if frame is None or BARGE_IN == "off":
+                        continue
+                    score = self._wake_score(frame)
+                    if warmup > 0:
+                        warmup -= 1
+                        continue
+                    interrupted = score >= listener.threshold
+                    if BARGE_IN == "speech":
+                        rms = float(np.sqrt(np.mean(frame.astype(np.float32) ** 2)))
+                        loud_frames = loud_frames + 1 if rms > 900 else 0
+                        interrupted = interrupted or loud_frames >= 4  # ~0.3 s of talking
+                    if interrupted:
+                        log.info("Interrupted by the user")
+                        tts.stop()
+                        speaker.join(timeout=1)
+                        speaker = None
+                        self._drain()
+                        listen(why="interrupted")
+                    continue
+                # finished speaking on its own
+                speaker = None
+                self._drain()
+                time.sleep(0.15)  # let the room go quiet
+                self._drain()
+                if expect_answer:
+                    listen(8, why="confirm")
+                elif FOLLOW_UP > 0:
+                    listen(FOLLOW_UP, why="follow-up")
+                else:
+                    self._wake.reset()
+                    self._set("idle")
                 continue
 
+            if frame is None:
+                continue
             if listener.state == "recording" and time.monotonic() - last_level > 0.08:
                 level = min(1.0, float(np.sqrt(np.mean(frame.astype(np.float32) ** 2))) / 4000)
                 self.emit({"type": "level", "level": round(level, 3)})
@@ -230,18 +294,27 @@ class VoiceLoop:
                 continue
             kind, audio = event
             if kind == "wake":
-                self._set("listening")
+                tts.stop()
+                self._set("listening", why="wake")
             elif kind == "timeout":
+                self._wake.reset()
                 self._set("idle")
             elif kind == "utterance":
-                follow_up = self._respond(audio)
-                self._wake.reset()
+                reply = self._answer(audio)
                 self._drain()
-                if follow_up:
-                    listener.listen_now()
-                    self._set("listening")
-                else:
+                if reply is None:  # nothing intelligible was said
+                    self._wake.reset()
                     self._set("idle")
+                    continue
+                text, expect_answer = reply
+                self._set("speaking", text=text)
+                # Forget the wake word that started this command, or it fires again at once
+                self._wake.reset()
+                warmup = 6  # ~0.5 s for the detector's audio window to refill
+                loud_frames = 0
+                speaker = threading.Thread(target=tts.speak, args=(text,), daemon=True)
+                speaker.start()
+        tts.stop()
         stream.stop()
 
     def _drain(self) -> None:
@@ -252,14 +325,13 @@ class VoiceLoop:
             except queue.Empty:
                 break
 
-    def _respond(self, audio) -> bool:
-        """Transcribe, answer and speak. Returns True if Jarvis expects an answer."""
-        from . import tts
-
+    def _answer(self, audio) -> tuple[str, bool] | None:
+        """Transcribe and answer. Returns the reply and whether Jarvis waits for
+        a yes or no, or None when nothing was understood."""
         self._set("thinking")
         text = clean_transcript(self.transcribe(audio))
         if not text:
-            return False
+            return None
         self.emit({"type": "heard", "text": text})
         future = asyncio.run_coroutine_threadsafe(self.handler(text), self.loop)
         try:
@@ -267,6 +339,4 @@ class VoiceLoop:
         except Exception as exc:  # noqa: BLE001
             log.warning("Voice command failed: %s", exc)
             result = {"reply": "Something went wrong there, Boss.", "skill": "error"}
-        self._set("speaking", text=result.get("reply", ""))
-        tts.speak(result.get("reply", ""))
-        return bool(result.get("confirm"))
+        return result.get("reply", ""), bool(result.get("confirm"))
