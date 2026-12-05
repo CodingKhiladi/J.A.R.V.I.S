@@ -1,13 +1,13 @@
 """Offline AI brain: a local model served by Ollama (https://ollama.com).
 
-Install Ollama, run `ollama pull llama3.2`, and Jarvis answers open questions
+Install Ollama, run `ollama pull llama3.1:8b`, and Jarvis answers open questions
 without the internet. Set JARVIS_LOCAL_MODEL to use another model; if that model
 isn't pulled, the first installed model is used instead.
 """
 
 from __future__ import annotations
 
-import datetime as dt
+import json
 import logging
 import os
 import time
@@ -15,14 +15,15 @@ from collections import defaultdict, deque
 
 import httpx
 
-from .brain import MAX_TURNS, SYSTEM_PROMPT, BrainError, BrainUnavailable
+from . import persona
+from .brain import MAX_TURNS, BrainError, BrainUnavailable
 
 log = logging.getLogger("jarvis.local")
 
 OLLAMA_URL = os.environ.get("OLLAMA_HOST", "http://127.0.0.1:11434").rstrip("/")
 if not OLLAMA_URL.startswith("http"):
     OLLAMA_URL = "http://" + OLLAMA_URL
-PREFERRED = os.environ.get("JARVIS_LOCAL_MODEL", "llama3.2")
+PREFERRED = os.environ.get("JARVIS_LOCAL_MODEL", "llama3.1:8b")
 
 
 class LocalBrain:
@@ -47,6 +48,43 @@ class LocalBrain:
         self.model = (match or names or [None])[0]
         return self.model is not None
 
+    async def warm(self) -> None:
+        """Load the model into memory now, so the first real reply is quick."""
+        if not await self.refresh(force=True):
+            return
+        try:
+            async with httpx.AsyncClient(timeout=httpx.Timeout(120.0, connect=2.0)) as client:
+                await client.post(f"{OLLAMA_URL}/api/generate",
+                                  json={"model": self.model, "prompt": "", "keep_alive": "30m"})
+        except httpx.HTTPError:
+            pass
+
+    async def extract_facts(self, said: str, known: list[str]) -> list[str]:
+        """Pick out long-term facts about the user from something they said.
+        Small local models don't reliably tag facts in their replies, so this
+        is a separate, focused request."""
+        if not await self.refresh():
+            return []
+        prompt = (
+            "You maintain a memory of durable facts about a user. From the user's message below, "
+            "extract facts worth remembering long-term: their name, people in their life, likes and "
+            "dislikes, studies or work, plans and goals, ongoing situations, how they've been feeling. "
+            "Skip small talk, questions, requests, commands and anything temporary. Write each fact "
+            "as a short sentence about them in third person, such as \"Their name is Riya\". "
+            "Do not repeat known facts. Reply as JSON: {\"facts\": [...]}, an empty list if none.\n\n"
+            "Known facts:\n" + ("\n".join(f"- {k}" for k in known) or "(none)") +
+            f"\n\nUser's message: {said}"
+        )
+        try:
+            async with httpx.AsyncClient(timeout=httpx.Timeout(60.0, connect=2.0)) as client:
+                resp = await client.post(f"{OLLAMA_URL}/api/generate", json={
+                    "model": self.model, "prompt": prompt, "format": "json", "stream": False,
+                    "options": {"temperature": 0, "num_predict": 200}, "keep_alive": "30m"})
+                facts = json.loads(resp.json()["response"]).get("facts", [])
+        except (httpx.HTTPError, KeyError, ValueError, AttributeError):
+            return []
+        return [f.strip() for f in facts if isinstance(f, str) and 3 < len(f.strip()) < 160][:5]
+
     @property
     def available(self) -> bool:
         return self.model is not None
@@ -58,9 +96,8 @@ class LocalBrain:
         if not await self.refresh():
             raise BrainUnavailable("Ollama isn't running, or has no model pulled.")
         history = self._history[session]
-        now = dt.datetime.now().strftime("%A %d %B %Y, %H:%M")
         messages = (
-            [{"role": "system", "content": f"{SYSTEM_PROMPT}\n\nThe current local time is {now}."}]
+            [{"role": "system", "content": persona.system_prompt()}]
             + list(history)
             + [{"role": "user", "content": text}]
         )
@@ -69,7 +106,7 @@ class LocalBrain:
                 resp = await client.post(
                     f"{OLLAMA_URL}/api/chat",
                     json={"model": self.model, "messages": messages, "stream": False,
-                          "options": {"num_predict": 300}},
+                          "options": {"num_predict": 350, "temperature": 0.85}, "keep_alive": "30m"},
                 )
                 resp.raise_for_status()
                 answer = resp.json()["message"]["content"].strip()

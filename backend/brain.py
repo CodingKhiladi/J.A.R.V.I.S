@@ -1,4 +1,5 @@
-"""The AI brain: answers anything the built-in skills can't, using Claude.
+"""The cloud brain: Claude answers and chats when the built-in skills can't,
+in the personality from persona.py.
 
 Optional. Without Anthropic credentials Jarvis still runs all built-in skills
 and falls back to Wikipedia for questions.
@@ -6,32 +7,18 @@ and falls back to Wikipedia for questions.
 
 from __future__ import annotations
 
-import datetime as dt
 import logging
 import os
 from collections import defaultdict, deque
 
 import anthropic
 
+from . import persona
+
 log = logging.getLogger("jarvis.brain")
 
 MODEL = os.environ.get("JARVIS_MODEL", "claude-opus-5-5")
 MAX_TURNS = 20  # messages of history kept per session
-
-SYSTEM_PROMPT = """You are J.A.R.V.I.S, a voice assistant running on the user's computer. \
-You address the user as "Boss" now and then, with dry, understated wit.
-
-Your replies are read aloud by a text-to-speech engine, so:
-- Answer in one to three short sentences unless the user asks for detail.
-- Use plain spoken English: no markdown, bullet points, code blocks, tables, URLs or emoji.
-- Write numbers and units the way a person would say them.
-
-The app itself handles time, date, weather, timers, notes, music, maths, opening websites and \
-controlling the computer: opening and closing apps, volume, brightness, media playback, \
-screenshots, battery and system status, locking, sleep and shutdown. If the user asks for one of \
-those in words the app didn't recognise, suggest the exact command, such as "open Spotify", \
-"set volume to 40" or "take a screenshot". Never claim you performed an action yourself."""
-
 
 class Brain:
     def __init__(self) -> None:
@@ -59,15 +46,13 @@ class Brain:
 
         history = self._history[session]
         messages = list(history) + [{"role": "user", "content": text}]
-        now = dt.datetime.now().strftime("%A %d %B %Y, %H:%M")
-
         try:
             response = await self._client.beta.messages.create(
                 model=MODEL,
                 max_tokens=16000,
-                system=SYSTEM_PROMPT,
+                system=persona.base_prompt(),
                 # Volatile context goes after the cached prefix, as a mid-conversation system message.
-                messages=messages + [{"role": "system", "content": f"Current local time: {now}."}],
+                messages=messages + [{"role": "system", "content": persona.context()}],
                 output_config={"effort": "low"},  # quick conversational answers
                 betas=["server-side-fallback-2026-07-01"],
                 fallbacks="default",  # retry on a fallback model if a safety classifier declines

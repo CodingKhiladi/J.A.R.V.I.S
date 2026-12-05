@@ -21,7 +21,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import device, memory, skills, tts, voice  # noqa: F401 - device registers its skills
+from . import device, memory, persona, skills, tts, voice  # noqa: F401 - device registers its skills
 from .brain import Brain, BrainError, BrainUnavailable
 from .local_brain import LocalBrain
 
@@ -36,6 +36,7 @@ VERSION = "3.0.0"
 BRAIN_MODE = os.environ.get("JARVIS_BRAIN", "auto").lower()  # auto, local or claude
 CONFIRM_SECONDS = 30
 VOICE_SESSION = "voice"
+CHAT_SKILLS = {"greeting", "joke"}  # canned replies the AI friend handles better when it's on
 
 
 @contextlib.asynccontextmanager
@@ -53,6 +54,7 @@ pending: dict[str, tuple[skills.Reply, float]] = {}
 clients: set[WebSocket] = set()
 voice_loop: voice.VoiceLoop | None = None
 voice_note = "off"
+mood = "calm"
 _loop: asyncio.AbstractEventLoop | None = None
 
 
@@ -100,6 +102,7 @@ async def startup() -> None:
     await local_brain.refresh(force=True)
     if local_brain.available:
         log.info("Local brain: Ollama model %s", local_brain.model)
+        asyncio.ensure_future(local_brain.warm())
     if os.environ.get("JARVIS_VOICE", "1") == "0":
         voice_note = "turned off with JARVIS_VOICE=0"
         return
@@ -138,7 +141,7 @@ async def status():
     kind, model = brain_info()
     voice_status = voice_loop.status() if voice_loop else {"enabled": False, "state": "off", "error": voice_note}
     return {"online": True, "version": VERSION, "ai": kind is not None, "brain": kind,
-            "model": model, "voice": voice_status, "tts": tts.available()}
+            "model": model, "voice": voice_status, "tts": tts.available(), "mood": mood}
 
 
 @app.post("/api/command")
@@ -191,6 +194,8 @@ async def handle(text: str, session: str) -> skills.Reply:
             return skills.Reply("Cancelled, Boss.", skill=waiting[0].skill)
 
     reply = await skills.run_skills(text)
+    if reply is not None and reply.skill in CHAT_SKILLS and brain_info()[0]:
+        reply = None  # "hey, guess what happened today" is a conversation, not a greeting
     if reply is not None:
         if reply.pending is not None:
             pending[session] = (reply, time.monotonic())
@@ -206,9 +211,17 @@ async def ask_brain(text: str, session: str) -> skills.Reply:
         brains = [local_brain]
     elif BRAIN_MODE == "claude":
         brains = [brain]
+    global mood
     for current in brains:
         try:
-            return skills.Reply(await current.ask(session, text), skill="ai")
+            raw = await current.ask(session, text)
+            said, felt, facts = persona.parse(raw)
+            if facts:
+                persona.remember(facts)
+            elif current is local_brain:
+                asyncio.ensure_future(_learn(text))
+            mood = felt or mood
+            return skills.Reply(said or "Hmm.", skill="ai", extra={"mood": mood, "learned": facts})
         except BrainUnavailable:
             continue
         except BrainError as exc:
@@ -224,6 +237,18 @@ async def ask_brain(text: str, session: str) -> skills.Reply:
         "Ollama (offline) or add an Anthropic API key to give me a brain.",
         skill="unknown",
     )
+
+
+async def _learn(text: str) -> None:
+    """Remember facts from what the user said, in the background."""
+    try:
+        facts = await local_brain.extract_facts(text, persona.facts())
+        added = persona.remember(facts)
+        if added:
+            log.info("Learned: %s", "; ".join(added))
+            emit({"type": "learned", "facts": added})
+    except Exception as exc:  # noqa: BLE001 - memory is best effort
+        log.debug("Couldn't learn from %r: %s", text, exc)
 
 
 async def _timer(seconds: int, label: str) -> None:

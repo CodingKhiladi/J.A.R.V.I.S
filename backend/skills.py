@@ -20,7 +20,7 @@ from urllib.parse import quote_plus
 
 import httpx
 
-from . import memory
+from . import memory, persona
 
 HTTP_TIMEOUT = httpx.Timeout(8.0)
 USER_AGENT = "JARVIS-assistant/2.0 (https://github.com/CodingKhiladi/J.A.R.V.I.S)"
@@ -450,3 +450,21 @@ async def joke(_m, _q):
 @skill(r"^(stop|stop talking|quiet|be quiet|shut up|enough|never ?mind|cancel|that'?s all|nothing)$")
 async def stop_talking(_m, _q):
     return Reply("Okay.", skill="stop")
+
+
+# --- What Jarvis knows about you ---------------------------------------------
+
+@skill(r"\bwhat (?:do|else do) you (?:know|remember) about me\b")
+async def about_me(_m, _q):
+    known = persona.facts()
+    if not known:
+        return Reply("Honestly? Not much yet. Tell me about yourself.", skill="profile")
+    return Reply("Here's what I know: " + "; ".join(known[-8:]) + ".", skill="profile",
+                 extra={"card": {"type": "notes", "notes": [{"text": f} for f in known]}})
+
+
+@skill(r"\bforget (?:everything|all) (?:about me|you know)\b")
+async def forget_me(_m, _q):
+    count = persona.forget()
+    return Reply(f"Done. I forgot {count} thing{'s' if count != 1 else ''} about you. Fresh start.",
+                 skill="profile")
