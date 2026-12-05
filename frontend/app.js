@@ -540,7 +540,11 @@ function onServerEvent(ev) {
     else if (ev.state === "loading") setState("loading");
     else if (ev.state === "error") { notify(ev.error || "Offline voice stopped"); checkStatus(); }
     else if (STATE_TEXT[ev.state]) {
-      if (ev.state === "listening") { sphere.surge?.(); showCaption("", ""); }
+      if (ev.state === "listening") {
+        sphere.surge?.();
+        if (ev.why !== "follow-up") showCaption("", "");
+        els.stateMeta.textContent = { "follow-up": "Go on, no need to say Jarvis", interrupted: "Interrupted, go ahead", confirm: "Say yes or no" }[ev.why] || "";
+      }
       setState(ev.state);
       if (ev.state === "speaking") { sphere.surge?.(); pulseSpeech(); }
     }
