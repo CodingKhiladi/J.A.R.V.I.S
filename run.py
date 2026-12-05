@@ -37,6 +37,19 @@ def check_python() -> None:
         )
 
 
+def check_project() -> None:
+    """run.py only works from inside the project, next to backend/ and frontend/."""
+    if not (os.path.isdir(os.path.join(ROOT, "backend")) and os.path.isdir(os.path.join(ROOT, "frontend"))):
+        fail(
+            "This file was run on its own, outside the J.A.R.V.I.S project:\n"
+            f"    {os.path.abspath(__file__)}\n\n"
+            "run.py needs the backend/ and frontend/ folders next to it. Don't copy it into\n"
+            "another project. Open the whole J.A.R.V.I.S folder in PyCharm (File > Open)\n"
+            "and run run.py from there. To get the project:\n\n"
+            "    git clone https://github.com/CodingKhiladi/J.A.R.V.I.S.git"
+        )
+
+
 def check_packages() -> None:
     missing = [pkg for mod, pkg in REQUIRED.items() if importlib.util.find_spec(mod) is None]
     if missing:
@@ -86,6 +99,7 @@ def open_when_ready(url: str, host: str, port: int, timeout: float = 30) -> None
 
 def main() -> None:
     check_python()
+    check_project()
     os.chdir(ROOT)  # so "backend" and .env are found whatever the working directory is
     sys.path.insert(0, ROOT)
     check_packages()
