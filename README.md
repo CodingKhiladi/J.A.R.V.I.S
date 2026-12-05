@@ -1,6 +1,6 @@
 # J.A.R.V.I.S
 
-A voice assistant that runs on your own computer and works without the internet. Say "Hey Jarvis" and it listens, understands you with on-device speech recognition, controls your computer, answers with a local AI model, and talks back. Claude can be plugged in as an optional cloud brain.
+Your own AI friend that lives on your computer and works without the internet. Say "Hey Jarvis" and talk to it like a friend: chat about your day, vent, ask anything, get roasted and roast it back. It has moods, remembers what you tell it, controls your computer and talks back, all on-device. Claude can be plugged in as an optional cloud brain.
 
 <!-- Demo: add a screenshot or 20–30 second GIF here, e.g. ![Demo](docs/demo.gif) -->
 
@@ -8,6 +8,7 @@ A voice assistant that runs on your own computer and works without the internet.
 
 - **Offline voice:** an always-on "Hey Jarvis" wake word ([openWakeWord](https://github.com/dscripka/openWakeWord)), speech recognition with [faster-whisper](https://github.com/SYSTRAN/faster-whisper), and spoken replies with your operating system's voices. Audio never leaves the computer.
 - **Device control:** open and close apps, set the volume, change the brightness, pause or skip music, take screenshots, open folders, check the battery and system load, lock, sleep, restart and shut down. Anything that could lose work asks "Say yes to confirm" first.
+- **A friend, not a menu:** Jarvis chats casually, matches your language (Hinglish included), teases, roasts you back and has moods that tint the core: gold when happy, blue when sad, red when annoyed, pink when affectionate. It remembers what you tell it about yourself and brings it up later. Ask "what do you know about me?" to see it, or say "forget everything about me" to wipe it.
 - **Local AI brain:** open questions go to a model running on your machine through [Ollama](https://ollama.com), with memory of the conversation. Claude is an optional cloud brain, and without either, Jarvis falls back to Wikipedia.
 - **Built-in skills:** these answer instantly, and most work without an API key.
 
@@ -59,7 +60,7 @@ It opens at http://localhost:8000. Typing and the browser's push-to-talk work ri
 2. Install [Ollama](https://ollama.com/download), then pull a model:
 
    ```bash
-   ollama pull llama3.2
+   ollama pull llama3.1:8b
    ```
 
 3. Run `python run.py`. The top bar shows **Voice offline** and **AI local** when both are on. Say "Hey Jarvis", pause for a moment, then give the command.
@@ -95,7 +96,7 @@ The top bar then shows **AI cloud**. Jarvis uses `claude-opus-5-5` at low effort
 | Variable | Default | What it does |
 |---|---|---|
 | `JARVIS_BRAIN` | `auto` | `auto` (local first), `local` or `claude` |
-| `JARVIS_LOCAL_MODEL` | `llama3.2` | Ollama model for the local brain |
+| `JARVIS_LOCAL_MODEL` | `llama3.1:8b` | Ollama model for the local brain. On 8 GB Macs use `llama3.2` |
 | `OLLAMA_HOST` | `http://127.0.0.1:11434` | Where Ollama runs |
 | `JARVIS_VOICE` | `1` | `0` turns the offline voice off |
 | `JARVIS_WHISPER` | `base.en` | Whisper model: `tiny.en` is faster, `small.en` more accurate |
@@ -169,9 +170,10 @@ The tests run offline and never touch the real computer: device commands are rec
 
 ```
 backend/   main.py (API, events) · skills.py · device.py · voice.py · tts.py
+           persona.py (personality, moods, memory of you)
            local_brain.py (Ollama) · brain.py (Claude) · memory.py
 frontend/  index.html · styles.css · app.js · sphere.js (the animated core)
-tests/     test_skills.py · test_brain.py · test_offline.py
+tests/     test_skills.py · test_brain.py · test_offline.py · test_persona.py
 run.py     starts the server and opens the browser
 ```
 
